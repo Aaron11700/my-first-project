@@ -7,7 +7,7 @@ const assert = require('assert');
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') +
-  '\n;this.api={parseICal,classifyEvent,applyUnitEvents,parseBookingEmail,applyEmail,computeReport,parseLooseDate,findAmount,matchUnit,PENDING_GUEST};', ctx);
+  '\n;this.api={parseICal,classifyEvent,applyUnitEvents,parseBookingEmail,applyEmail,computeReport,parseLooseDate,findAmount,matchUnit,splitUrls,PENDING_GUEST};', ctx);
 const A = ctx.api;
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('✓ ' + name); }
@@ -162,6 +162,21 @@ test('monthly report splits stays across months', () => {
   assert.strictEqual(r.platforms['Booking.com'].received.USD, 200);
   assert.strictEqual(r.platforms['Booking.com'].bookings, 1);
   assert.strictEqual(r.cancelled, 1);
+});
+
+test('several links in one cell', () => {
+  const u = A.splitUrls('https://www.airbnb.com/calendar/ical/1.ics?s=a\nhttps://www.airbnb.com/calendar/ical/2.ics?s=b');
+  assert.strictEqual(u.length, 2);
+  assert.strictEqual(A.splitUrls('').length, 0);
+  // two Airbnb listings of the same unit: each shows the other's stay as "Not available" → still one row per stay
+  const L1 = ['BEGIN:VEVENT','DTSTART;VALUE=DATE:20261201','DTEND;VALUE=DATE:20261203','UID:l1a','SUMMARY:Reserved','END:VEVENT',
+    'BEGIN:VEVENT','DTSTART;VALUE=DATE:20261205','DTEND;VALUE=DATE:20261207','UID:l1b','SUMMARY:Airbnb (Not available)','END:VEVENT'].join('\n');
+  const L2 = ['BEGIN:VEVENT','DTSTART;VALUE=DATE:20261205','DTEND;VALUE=DATE:20261207','UID:l2a','SUMMARY:Reserved','END:VEVENT',
+    'BEGIN:VEVENT','DTSTART;VALUE=DATE:20261201','DTEND;VALUE=DATE:20261203','UID:l2b','SUMMARY:Airbnb (Not available)','END:VEVENT'].join('\n');
+  const bookings = [];
+  A.applyUnitEvents(bookings, units[0], events('Airbnb', L1).concat(events('Airbnb', L2)), true, '2026-11-29', 'now');
+  assert.strictEqual(bookings.length, 2);
+  assert.ok(bookings.every(b => b.Status === 'Confirmed'));
 });
 
 console.log('\nAll ' + passed + ' tests passed.');

@@ -296,8 +296,8 @@ function loadUnits_(ss) {
       active: !/^(no|false|0)$/i.test(String(r[3]).trim()),
       cleaning: Number(r[4]) || 0,
       matchWords: String(r[5] || '').split(',').map(s => s.trim()).filter(Boolean),
-      feeds: { 'Airbnb': String(r[6] || '').trim(), 'Booking.com': String(r[7] || '').trim(),
-        'Agoda': String(r[8] || '').trim(), 'Trip.com': String(r[9] || '').trim() }
+      // A cell may hold several calendar links (one per line), e.g. two Airbnb listings for one unit.
+      feeds: { 'Airbnb': splitUrls(r[6]), 'Booking.com': splitUrls(r[7]), 'Agoda': splitUrls(r[8]), 'Trip.com': splitUrls(r[9]) }
     }));
 }
 
@@ -390,10 +390,9 @@ function syncICal_(ctx) {
   ctx.units.filter(u => u.active).forEach(u => {
     const events = [];
     let allOk = true, anyFeed = false;
-    PLATFORMS.forEach(p => {
-      const url = u.feeds[p];
-      if (!url) return;
+    PLATFORMS.forEach(p => u.feeds[p].forEach((url, n) => {
       anyFeed = true;
+      const label = u.unit + ' ' + p + (u.feeds[p].length > 1 ? ' link ' + (n + 1) : '');
       try {
         const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
         if (res.getResponseCode() !== 200) throw new Error('HTTP ' + res.getResponseCode());
@@ -402,9 +401,9 @@ function syncICal_(ctx) {
         parseICal(text).forEach(ev => events.push(Object.assign({ platform: p }, ev, classifyEvent(p, ev))));
       } catch (e) {
         allOk = false;
-        errors.push(u.unit + ' ' + p + ' (' + e.message + ')');
+        errors.push(label + ' (' + e.message + ')');
       }
-    });
+    }));
     if (anyFeed) applyUnitEvents(ctx.bookings, u, events, allOk, ctx.today, ctx.stamp);
   });
   return errors;
@@ -444,6 +443,10 @@ function syncGmail_(ctx) {
 }
 
 // ───────────────────────────── Pure logic (tested in test/run-tests.js) ─────────────────────────────
+
+function splitUrls(cell) {
+  return String(cell || '').split(/[\s,]+/).map(x => x.trim()).filter(x => /^https?:\/\//i.test(x));
+}
 
 function addDays(ymd, n) {
   const p = ymd.split('-').map(Number);
