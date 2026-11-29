@@ -47,8 +47,9 @@ nothing if there are no new emails. There is also one full refresh at 6am daily,
 |---|---|
 | Unit | Short name you use, e.g. `A-12-3` |
 | Default cleaning fee (MYR) | Your cleaning cost per stay |
-| Email match words | The **listing / property name exactly as it appears in the booking emails**. Put several separated by commas if each platform uses a different name. This is how emails are matched to units. |
-| Airbnb / Booking.com / Agoda / Trip.com iCal URL | The calendar **export** link for that unit (see below). Leave blank if the unit isn't on that platform. |
+| Email match words | Optional fallback: words found in booking emails from *any* platform for this unit. One per line. |
+| Airbnb / Booking.com / Agoda / Trip.com iCal URL | The calendar **export** link for that unit (see below). Several links? Put one per line in the same cell (Alt+Enter). Leave blank if the unit isn't on that platform. |
+| Airbnb / Booking.com / Agoda / Trip.com listing name (columns K–N) | The **listing / property name exactly as that platform writes it in booking emails**. This is how emails are matched to units. Several names? One per line. Symbols like • or \| don't matter. |
 
 **Where to find the calendar (iCal) export links**
 - **Airbnb**: Calendar → pick the listing → *Availability* → *Connect calendars* (or *Sync calendars*) → copy the Airbnb calendar link.

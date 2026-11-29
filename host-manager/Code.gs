@@ -27,7 +27,8 @@ const STATUS = ['Confirmed', 'Cancelled', 'Cancelled?', 'Blocked'];
 const PENDING_GUEST = '(details pending)';
 
 const UNIT_HEADERS = ['Unit', 'Name / Address', 'Owner', 'Active', 'Default cleaning fee (MYR)',
-  'Email match words', 'Airbnb iCal URL', 'Booking.com iCal URL', 'Agoda iCal URL', 'Trip.com iCal URL'];
+  'Email match words', 'Airbnb iCal URL', 'Booking.com iCal URL', 'Agoda iCal URL', 'Trip.com iCal URL',
+  'Airbnb listing name', 'Booking.com listing name', 'Agoda listing name', 'Trip.com listing name'];
 
 const BOOKING_HEADERS = ['Platform', 'Booking #', 'Unit', 'Guest', 'Phone', 'Pax', 'Check-in', 'Check-out',
   'Nights', 'Currency', 'Amount received', 'FX rate', 'Amount MYR', 'Commission MYR', 'Cleaning MYR',
@@ -104,15 +105,19 @@ function setup() {
   if (units.getLastRow() === 0) {
     units.getRange(1, 1, 1, UNIT_HEADERS.length).setValues([UNIT_HEADERS]);
     const rows = [];
-    for (let i = 1; i <= 11; i++) rows.push(['Unit ' + (i < 10 ? '0' + i : i), '', '', 'Yes', 80, '', '', '', '', '']);
+    for (let i = 1; i <= 11; i++) rows.push(['Unit ' + (i < 10 ? '0' + i : i), '', '', 'Yes', 80].concat(new Array(UNIT_HEADERS.length - 5).fill('')));
     units.getRange(2, 1, rows.length, UNIT_HEADERS.length).setValues(rows);
     styleHeader_(units, UNIT_HEADERS.length);
     units.setColumnWidths(1, 6, 160); units.setColumnWidths(7, 4, 300);
     units.getRange('D2:D').setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(['Yes', 'No'], true).build());
-    units.getRange('F1').setNote('Words that appear in the booking emails for this unit, separated by commas. ' +
-      'Usually the listing / property name on each platform, e.g. "Cozy Studio KLCC, Sky Suites 12-3".');
+    units.getRange('F1').setNote('Fallback: words that appear in booking emails from ANY platform for this unit. ' +
+      'One per line. Prefer the per-platform listing name columns K–N.');
   }
+
+  addMissingHeaders_(units, UNIT_HEADERS);
+  if (units.getRange('K1').getValue() === 'Airbnb listing name') units.getRange('K1:N1').setNote('The listing / property name exactly as this platform writes it in booking emails. ' +
+    'One name per line if there are several (Alt+Enter for a new line in a cell).');
 
   // Bookings
   const bk = ss.getSheetByName(SHEET.BOOKINGS);
@@ -185,6 +190,19 @@ function setup() {
       '. Set it to (GMT+08:00) Kuala Lumpur in Apps Script → Project Settings, then run setup again.';
   }
   SpreadsheetApp.getUi().alert(msg);
+}
+
+/** Adds any header from `headers` that is missing in row 1, at the end. Never moves existing columns. */
+function addMissingHeaders_(sh, headers) {
+  const lastCol = Math.max(sh.getLastColumn(), 1);
+  const have = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+  let col = have.filter(h => h).length ? lastCol + 1 : 1;
+  headers.forEach(h => {
+    if (have.indexOf(h) >= 0) return;
+    sh.getRange(1, col).setValue(h).setFontWeight('bold').setBackground('#1d2433').setFontColor('#ffffff');
+    sh.setColumnWidth(col, 220);
+    col++;
+  });
 }
 
 function styleHeader_(sh, cols) {
@@ -287,18 +305,34 @@ function loadSettings_(ss) {
 function loadUnits_(ss) {
   const sh = ss.getSheetByName(SHEET.UNITS);
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, UNIT_HEADERS.length).getValues()
-    .filter(r => String(r[0]).trim())
-    .map(r => ({
-      unit: String(r[0]).trim(),
-      name: String(r[1] || ''),
-      owner: String(r[2] || ''),
-      active: !/^(no|false|0)$/i.test(String(r[3]).trim()),
-      cleaning: Number(r[4]) || 0,
-      matchWords: String(r[5] || '').split(',').map(s => s.trim()).filter(Boolean),
-      // A cell may hold several calendar links (one per line), e.g. two Airbnb listings for one unit.
-      feeds: { 'Airbnb': splitUrls(r[6]), 'Booking.com': splitUrls(r[7]), 'Agoda': splitUrls(r[8]), 'Trip.com': splitUrls(r[9]) }
-    }));
+  const cols = sh.getLastColumn();
+  const head = sh.getRange(1, 1, 1, cols).getValues()[0].map(h => String(h).trim());
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues();
+  return rows.map(r => {
+    const o = {};
+    head.forEach((h, i) => { if (h) o[h] = r[i]; });
+    return unitFromRow(o);
+  }).filter(u => u.unit);
+}
+
+/** Turns one Units row (header → value) into a unit object. */
+function unitFromRow(o) {
+  const feeds = {}, platformWords = {};
+  PLATFORMS.forEach(p => {
+    // A cell may hold several calendar links (one per line), e.g. two Airbnb listings for one unit.
+    feeds[p] = splitUrls(o[p + ' iCal URL']);
+    platformWords[p] = splitNames(o[p + ' listing name']);
+  });
+  return {
+    unit: String(o['Unit'] || '').trim(),
+    name: String(o['Name / Address'] || ''),
+    owner: String(o['Owner'] || ''),
+    active: !/^(no|false|0)$/i.test(String(o['Active'] == null ? '' : o['Active']).trim()),
+    cleaning: Number(o['Default cleaning fee (MYR)']) || 0,
+    matchWords: splitNames(o['Email match words']),
+    platformWords: platformWords,
+    feeds: feeds
+  };
 }
 
 function loadBookings_(ss, tz) {
@@ -443,6 +477,11 @@ function syncGmail_(ctx) {
 }
 
 // ───────────────────────────── Pure logic (tested in test/run-tests.js) ─────────────────────────────
+
+/** One name per line. (Not commas: listing names often contain commas.) */
+function splitNames(cell) {
+  return String(cell || '').split(/\r?\n/).map(x => x.trim()).filter(x => x.length >= 3);
+}
 
 function splitUrls(cell) {
   return String(cell || '').split(/[\s,]+/).map(x => x.trim()).filter(x => /^https?:\/\//i.test(x));
@@ -760,14 +799,29 @@ function parseBookingEmail(msg) {
   return r;
 }
 
-function matchUnit(units, text) {
-  const t = String(text).toLowerCase();
+/** Lowercase, and turn every symbol (• | – , . etc.) into a space, so small formatting differences don't matter. */
+function normText(s) {
+  return ' ' + String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+}
+
+/**
+ * Finds which unit an email is about. The platform's own listing-name column wins over the
+ * general "Email match words"; among matches, the longest name wins.
+ */
+function matchUnit(units, text, platform) {
+  const t = normText(text);
   let best = null;
   units.forEach(u => {
-    const words = u.matchWords.slice();
-    if (u.unit.length >= 4) words.push(u.unit);
-    words.forEach(w => {
-      if (w && t.indexOf(w.toLowerCase()) >= 0 && (!best || w.length > best.len)) best = { unit: u, len: w.length };
+    const cands = [];
+    ((u.platformWords && u.platformWords[platform]) || []).forEach(w => cands.push({ w: w, bonus: 100000 }));
+    (u.matchWords || []).forEach(w => cands.push({ w: w, bonus: 0 }));
+    if (u.unit.length >= 4) cands.push({ w: u.unit, bonus: 0 });
+    cands.forEach(c => {
+      const w = normText(c.w);
+      if (w.trim() && t.indexOf(w) >= 0) {
+        const score = c.bonus + w.length;
+        if (!best || score > best.score) best = { unit: u, score: score };
+      }
     });
   });
   return best ? best.unit : null;
@@ -775,7 +829,7 @@ function matchUnit(units, text) {
 
 /** Puts a parsed email into the bookings list. Returns a short result for the Email Log. */
 function applyEmail(bookings, p, units, settings, fxFn, stamp) {
-  const u = matchUnit(units, p.text);
+  const u = matchUnit(units, p.text, p.platform);
   p.unit = u ? u.unit : '';
   let row = null;
   if (p.bookingNo) row = bookings.find(b => String(b['Booking #']) === String(p.bookingNo) && b['Platform'] === p.platform);

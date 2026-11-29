@@ -7,7 +7,7 @@ const assert = require('assert');
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') +
-  '\n;this.api={parseICal,classifyEvent,applyUnitEvents,parseBookingEmail,applyEmail,computeReport,parseLooseDate,findAmount,matchUnit,splitUrls,PENDING_GUEST};', ctx);
+  '\n;this.api={parseICal,classifyEvent,applyUnitEvents,parseBookingEmail,applyEmail,computeReport,parseLooseDate,findAmount,matchUnit,splitUrls,unitFromRow,PENDING_GUEST};', ctx);
 const A = ctx.api;
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('✓ ' + name); }
@@ -177,6 +177,18 @@ test('several links in one cell', () => {
   A.applyUnitEvents(bookings, units[0], events('Airbnb', L1).concat(events('Airbnb', L2)), true, '2026-11-29', 'now');
   assert.strictEqual(bookings.length, 2);
   assert.ok(bookings.every(b => b.Status === 'Confirmed'));
+});
+
+test('per-platform listing names', () => {
+  const us = [
+    A.unitFromRow({ 'Unit': '07-05', 'Active': 'Yes', 'Airbnb listing name': 'Full Seaview 2BR Loft | Maritime', 'Booking.com listing name': 'Maritime Suites Seaview Loft' }),
+    A.unitFromRow({ 'Unit': '07-3A', 'Active': 'Yes', 'Airbnb listing name': 'Full Seaview 2BR Loft | Maritime 2', 'Email match words': 'Maritime' })
+  ];
+  assert.strictEqual(us[0].feeds.Airbnb.length, 0);
+  assert.strictEqual(A.matchUnit(us, 'Your stay at Full Seaview 2BR Loft • Maritime 2 is confirmed', 'Airbnb').unit, '07-3A');
+  assert.strictEqual(A.matchUnit(us, 'Your stay at Full Seaview 2BR Loft | Maritime is confirmed', 'Airbnb').unit, '07-05');
+  assert.strictEqual(A.matchUnit(us, 'Property: Maritime Suites Seaview Loft', 'Booking.com').unit, '07-05');
+  assert.strictEqual(A.matchUnit(us, 'Maritime something', 'Agoda').unit, '07-3A');
 });
 
 console.log('\nAll ' + passed + ' tests passed.');
