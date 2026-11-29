@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host Manager</title>
+<style>
+  :root{--bg:#f4f6fa;--card:#fff;--ink:#1d2433;--muted:#6b7385;--line:#eef0f4;
+    --ab:#e8505b;--bk:#1f5fbf;--ag:#7b3fc4;--tc:#2a9d8f;--dr:#d99a00;--bl:#9aa0a6;--warn:#b06000;--good:#0b8043;--bad:#c5221f}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+  header{background:var(--ink);color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  header b{font-size:18px}
+  header .sub{opacity:.7;font-size:12px}
+  button,select{font:inherit;border:1px solid #d0d4dc;background:#fff;border-radius:8px;padding:6px 10px;cursor:pointer}
+  header button{background:#ffffff1a;color:#fff;border-color:#ffffff40}
+  main{padding:16px 20px;max-width:1280px;margin:0 auto}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:14px}
+  .k{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 1px 2px #0001}
+  .k small{color:var(--muted)}
+  .k div{font-size:24px;font-weight:700;margin-top:4px}
+  .alert{background:#fff4e0;border:1px solid #f6d38f;color:#7a4b00;border-radius:10px;padding:10px 14px;margin-bottom:14px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+  .card{background:var(--card);border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px #0001;margin-bottom:14px}
+  .grid2 .card{margin-bottom:0}
+  h3{margin:0 0 10px;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  h4{margin:14px 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  table{width:100%;border-collapse:collapse}
+  td,th{padding:7px 6px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase}
+  .r{text-align:right}
+  td b{white-space:nowrap}
+  .muted{color:var(--muted);font-size:12px}
+  .chip{display:inline-block;padding:2px 8px;border-radius:10px;color:#fff;font-size:11px;font-weight:600;white-space:nowrap}
+  .c-Airbnb{background:var(--ab)}.c-Booking\.com{background:var(--bk)}.c-Agoda{background:var(--ag)}.c-Trip\.com{background:var(--tc)}.c-Direct{background:var(--dr)}.c-Blocked{background:var(--bl)}
+  .pending{color:var(--warn);font-style:italic}
+  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .cal{display:grid;gap:2px;font-size:11px;min-width:760px}
+  .cal div{height:26px;display:flex;align-items:center;justify-content:center;border-radius:4px;overflow:hidden;white-space:nowrap;padding:0 4px;color:#fff;font-weight:600}
+  .cal .u{justify-content:flex-start;color:var(--ink);position:sticky;left:0;background:var(--card);z-index:1}
+  .cal .h{color:var(--muted);font-weight:500;flex-direction:column;height:34px;line-height:1.1}
+  .cal .h.today{background:#fff3b0;color:var(--ink)}
+  .cal .e{background:var(--line)}
+  .leg{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}
+  .sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:6px}
+  .sum div{background:var(--bg);border-radius:10px;padding:10px}
+  .sum small{color:var(--muted);font-size:11px}
+  .sum b{display:block;font-size:18px;margin-top:2px}
+  .neg{color:var(--bad)}
+  .total td{font-weight:700;background:#f8f9fb}
+  .big td{font-size:16px}
+  #loading{padding:60px;text-align:center;color:var(--muted)}
+  @media (max-width:900px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .kpis .k:last-child{grid-column:span 2}
+    .grid2{grid-template-columns:1fr}
+    .sum{grid-template-columns:repeat(2,1fr)}
+    main{padding:12px}
+    .hide-sm{display:none}
+  }
+  @media print{header button,#refresh,.noprint{display:none}body{background:#fff}.card{box-shadow:none;border:1px solid #ddd}}
+</style>
+</head>
+<body>
+<header>
+  <div><b>🏠 Host Manager</b><div class="sub" id="stamp"></div></div>
+  <button id="refresh" onclick="load(state.month)">↻ Refresh</button>
+</header>
+<main id="app"><div id="loading">Loading…</div></main>
+
+<script>
+var KEY = '<?= key ?>';
+var state = { month: null, data: null };
+
+function load(month) {
+  document.getElementById('stamp').textContent = 'Loading…';
+  if (window.google && google.script && google.script.run) {
+    google.script.run.withSuccessHandler(render).withFailureHandler(function (e) {
+      document.getElementById('app').innerHTML = '<div class="card">Could not load: ' + esc(e.message || e) + '</div>';
+    }).getDashboardData(KEY, month || '');
+  } else if (window.DEMO_DATA) {
+    render(window.DEMO_DATA);
+  }
+}
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function myr(n, dp) { return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: dp == null ? 0 : dp, maximumFractionDigits: dp == null ? 0 : dp }); }
+function addDays(ymd, n) { var p = ymd.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10); }
+function nights(b) { var a = b['Check-in'].split('-').map(Number), c = b['Check-out'].split('-').map(Number); return Math.round((Date.UTC(c[0], c[1] - 1, c[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 864e5); }
+function chip(p) { return '<span class="chip c-' + esc(p || 'Blocked') + '">' + esc(p || '?') + '</span>'; }
+function shortChip(p) { return { 'Airbnb': 'AB', 'Booking.com': 'BK', 'Agoda': 'AG', 'Trip.com': 'TC', 'Direct': 'DR' }[p] || '—'; }
+function guest(b) { return b['Guest'] === '(details pending)' ? '<span class="pending">details pending</span>' : esc(b['Guest']); }
+function fmtDate(ymd) { var m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; return Number(ymd.slice(8, 10)) + ' ' + m[Number(ymd.slice(5, 7)) - 1]; }
+function monthLabel(m) { var n = ['January','February','March','April','May','June','July','August','September','October','November','December']; return n[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4); }
+function money(b) {
+  var m = b.money || {};
+  if (!m.gross && b['Amount received'] === '') return '<span class="muted">—</span>';
+  var s = 'MYR ' + myr(m.gross);
+  if (m.currency && m.currency !== 'MYR') s += '<br><span class="muted">' + esc(m.currency) + ' ' + myr(m.received, 2) + '</span>';
+  return s;
+}
+function received(obj) {
+  var keys = Object.keys(obj || {}).filter(function (c) { return obj[c]; });
+  return keys.length ? keys.map(function (c) { return esc(c) + ' ' + myr(obj[c]); }).join('<br>') : '<span class="muted">—</span>';
+}
+
+function render(d) {
+  state.data = d; state.month = d.month;
+  document.getElementById('stamp').textContent = 'Updated ' + d.stamp + ' · ' + d.units.length + ' units';
+  var today = d.today, tomorrow = addDays(today, 1);
+  var live = d.bookings.filter(function (b) { return b['Status'] === 'Confirmed' || b['Status'] === 'Cancelled?'; });
+  var ins = function (day) { return live.filter(function (b) { return b['Check-in'] === day; }); };
+  var outs = function (day) { return live.filter(function (b) { return b['Check-out'] === day; }); };
+  var staying = live.filter(function (b) { return b['Check-in'] <= today && b['Check-out'] > today; });
+  var attention = d.bookings.filter(function (b) {
+    return b['Check-out'] >= today && b['Check-in'] <= addDays(today, 14) && b['Status'] !== 'Cancelled' && b['Status'] !== 'Blocked' &&
+      (b['Guest'] === '(details pending)' || !b['Unit'] || b['Status'] === 'Cancelled?' || b['Amount received'] === '');
+  });
+  var rep = d.report;
+  var h = '';
+
+  h += '<div class="kpis">' +
+    kpi('Check-ins today', ins(today).length) + kpi('Check-outs today', outs(today).length) +
+    kpi('Occupied tonight', staying.length + ' / ' + d.units.length) +
+    kpi(monthLabel(d.month).split(' ')[0].slice(0, 3) + ' revenue (MYR)', myr(rep.gross)) +
+    kpi(monthLabel(d.month).split(' ')[0].slice(0, 3) + ' occupancy', Math.round(rep.occupancy * 100) + '%') + '</div>';
+
+  if (attention.length) {
+    h += '<div class="alert">⚠️ <b>' + attention.length + '</b> booking(s) in the next 14 days need attention: ' +
+      attention.slice(0, 6).map(function (b) {
+        var why = b['Status'] === 'Cancelled?' ? 'possibly cancelled' : (!b['Unit'] ? 'unit unknown' : (b['Guest'] === '(details pending)' ? 'details pending' : 'amount missing'));
+        return esc(b['Unit'] || '?') + ' ' + fmtDate(b['Check-in']) + ' (' + why + ')';
+      }).join(', ') + (attention.length > 6 ? '…' : '') + '</div>';
+  }
+
+  h += '<div class="grid2">' +
+    listCard('🟢 Check-ins', ins(today), ins(tomorrow), 'in') +
+    listCard('🔴 Check-outs & cleaning', outs(today), outs(tomorrow), 'out') + '</div>';
+
+  h += calendar(d);
+  h += report(d);
+  document.getElementById('app').innerHTML = h;
+}
+
+function kpi(label, val) { return '<div class="k"><small>' + esc(label) + '</small><div>' + esc(val) + '</div></div>'; }
+
+function listCard(title, todayList, tomorrowList, kind) {
+  function rows(list) {
+    if (!list.length) return '<tr><td colspan="5" class="muted">None</td></tr>';
+    return list.sort(function (a, b) { return a['Unit'] < b['Unit'] ? -1 : 1; }).map(function (b) {
+      var last = kind === 'in'
+        ? '<td class="r">' + money(b) + '</td>'
+        : '<td>' + (b['Cleaning status'] === 'Done' ? '✅ Done' : '🧹 Pending') + '</td>';
+      return '<tr><td><b>' + esc(b['Unit']) + '</b></td><td>' + guest(b) +
+        (b['Phone'] ? '<br><span class="muted">' + esc(b['Phone']) + '</span>' : '') + '</td><td>' + chip(b['Platform']) +
+        '</td><td>' + nights(b) + 'n' + (b['Pax'] ? '<br><span class="muted">' + esc(b['Pax']) + ' pax</span>' : '') + '</td>' + last + '</tr>';
+    }).join('');
+  }
+  var head = '<tr><th>Unit</th><th>Guest</th><th>Platform</th><th>Stay</th>' + (kind === 'in' ? '<th class="r">Amount</th>' : '<th>Cleaning</th>') + '</tr>';
+  return '<div class="card"><h3>' + title + '</h3><h4>Today</h4><table>' + head + rows(todayList) +
+    '</table><h4>Tomorrow</h4><table>' + head + rows(tomorrowList) + '</table></div>';
+}
+
+function calendar(d) {
+  var DAYS = 14, start = d.today, dates = [];
+  for (var i = 0; i < DAYS; i++) dates.push(addDays(start, i));
+  var wd = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var h = '<div class="card"><h3>📅 Calendar — next 14 days</h3><div class="scroll"><div class="cal" style="grid-template-columns:110px repeat(' + DAYS + ',1fr)">';
+  h += '<div class="u h"></div>' + dates.map(function (x) {
+    var p = x.split('-').map(Number), w = wd[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()];
+    return '<div class="h' + (x === d.today ? ' today' : '') + '"><span>' + w + '</span><span>' + p[2] + '/' + p[1] + '</span></div>';
+  }).join('');
+  d.units.forEach(function (u) {
+    h += '<div class="u">' + esc(u.unit) + '</div>';
+    var stays = d.bookings.filter(function (b) { return b['Unit'] === u.unit && b['Status'] !== 'Cancelled'; });
+    var i = 0;
+    while (i < DAYS) {
+      var day = dates[i];
+      var b = stays.find(function (s) { return s['Check-in'] <= day && s['Check-out'] > day; });
+      if (!b) { h += '<div class="e"></div>'; i++; continue; }
+      var span = 0;
+      while (i + span < DAYS && b['Check-out'] > dates[i + span]) span++;
+      var blocked = b['Status'] === 'Blocked';
+      var label = blocked ? '—' : shortChip(b['Platform']) + (b['Guest'] && b['Guest'] !== '(details pending)' ? ' · ' + b['Guest'].split(' ')[0] : '');
+      h += '<div class="c-' + (blocked ? 'Blocked' : esc(b['Platform'])) + '" style="grid-column:span ' + span + '" title="' +
+        esc(b['Guest'] + ' · ' + fmtDate(b['Check-in']) + ' → ' + fmtDate(b['Check-out'])) + '">' + esc(label) + '</div>';
+      i += span;
+    }
+  });
+  h += '</div></div><div class="leg muted">' + ['Airbnb','Booking.com','Agoda','Trip.com','Direct'].map(function (p) {
+    return '<span>' + chip(p) + '</span>'; }).join('') + '<span><span class="chip c-Blocked">Blocked / owner</span></span></div></div>';
+  return h;
+}
+
+function report(d) {
+  var r = d.report;
+  var opts = d.months.map(function (m) { return '<option value="' + m + '"' + (m === d.month ? ' selected' : '') + '>' + monthLabel(m) + '</option>'; }).join('');
+  var h = '<div class="card"><h3>📊 Monthly owner report — ' + monthLabel(d.month) +
+    '<span class="noprint"><select onchange="load(this.value)">' + opts + '</select> <button onclick="window.print()">🖨 Print / PDF</button></span></h3>';
+  h += '<div class="sum">' +
+    '<div><small>Occupancy</small><b>' + Math.round(r.occupancy * 100) + '%</b><span class="muted">' + r.nights + ' / ' + r.availableNights + ' nights</span></div>' +
+    '<div><small>Gross revenue</small><b>MYR ' + myr(r.gross) + '</b><span class="muted">' + r.bookings + ' bookings</span></div>' +
+    '<div><small>Avg nightly rate</small><b>MYR ' + myr(r.adr) + '</b></div>' +
+    '<div><small>Net to owner</small><b>MYR ' + myr(r.ownerNet) + '</b></div></div>';
+
+  h += '<h4>By platform</h4><div class="scroll"><table><tr><th>Platform</th><th class="r">Bookings</th><th class="r">Nights</th><th class="r">Received (original)</th><th class="r">Gross MYR</th><th class="r">Commission</th><th class="r">Net MYR</th></tr>';
+  Object.keys(r.platforms).forEach(function (p) {
+    var x = r.platforms[p]; if (!x.nights && !x.bookings) return;
+    h += '<tr><td>' + chip(p) + '</td><td class="r">' + x.bookings + '</td><td class="r">' + x.nights + '</td><td class="r">' + received(x.received) +
+      '</td><td class="r">' + myr(x.gross, 2) + '</td><td class="r neg">' + (x.commission ? '−' + myr(x.commission, 2) : '—') + '</td><td class="r">' + myr(x.net, 2) + '</td></tr>';
+  });
+  h += '<tr class="total"><td>Total</td><td class="r">' + r.bookings + '</td><td class="r">' + r.nights + '</td><td></td><td class="r">' + myr(r.gross, 2) +
+    '</td><td class="r neg">−' + myr(r.commission, 2) + '</td><td class="r">' + myr(r.net, 2) + '</td></tr>';
+  h += '<tr><td colspan="6">Less cleaning fees</td><td class="r neg">−' + myr(r.cleaning, 2) + '</td></tr>';
+  h += '<tr><td colspan="6">Less other expenses</td><td class="r neg">−' + myr(r.expenses, 2) + '</td></tr>';
+  h += '<tr class="total big"><td colspan="6">Net income to owner</td><td class="r">MYR ' + myr(r.ownerNet, 2) + '</td></tr></table></div>';
+
+  h += '<h4>By unit</h4><div class="scroll"><table><tr><th>Unit</th><th class="r">Nights</th><th class="r">Occupancy</th><th class="r">Gross</th><th class="r hide-sm">Commission</th><th class="r hide-sm">Cleaning</th><th class="r hide-sm">Expenses</th><th class="r">Net MYR</th></tr>';
+  Object.keys(r.unitRows).sort().forEach(function (k) {
+    var x = r.unitRows[k];
+    h += '<tr><td><b>' + esc(k) + '</b></td><td class="r">' + x.nights + '</td><td class="r">' + Math.round(x.occupancy * 100) + '%</td><td class="r">' + myr(x.gross) +
+      '</td><td class="r hide-sm">' + myr(x.commission) + '</td><td class="r hide-sm">' + myr(x.cleaning) + '</td><td class="r hide-sm">' + myr(x.expenses) + '</td><td class="r"><b>' + myr(x.net) + '</b></td></tr>';
+  });
+  h += '</table></div>';
+
+  if (r.expenseRows.length) {
+    h += '<h4>Expenses</h4><div class="scroll"><table><tr><th>Date</th><th>Unit</th><th>Category</th><th>Description</th><th class="r">MYR</th></tr>' +
+      r.expenseRows.map(function (x) { return '<tr><td>' + fmtDate(x.date) + '</td><td>' + esc(x.unit) + '</td><td>' + esc(x.category) + '</td><td>' + esc(x.description) + '</td><td class="r">' + myr(x.amount, 2) + '</td></tr>'; }).join('') + '</table></div>';
+  }
+  var notes = [];
+  if (r.pendingAmounts) notes.push('⚠️ ' + r.pendingAmounts + ' stay(s) have no amount yet, so totals may be low.');
+  if (r.cancelled) notes.push(r.cancelled + ' cancelled booking(s) this month.');
+  notes.push('Stays that cross month-end are split by nights.');
+  h += '<p class="muted">' + notes.join(' ') + '</p></div>';
+  return h;
+}
+
+load();
+</script>
+</body>
+</html>
